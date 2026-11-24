@@ -1,0 +1,247 @@
+# CreatorOS Agents
+
+CreatorOS AI, evolved from one prompt into a **visible multi-agent content team** — Research → Write → Design → Schedule — with a saved trace of every step (time, tokens, cost). Demo niche: **Hinglish Instagram Reels**.
+
+**M1 status (November 2026): the pipeline core is built and working.** The server runs all four agents in order and saves each step to Supabase before the next one starts. There is no new UI yet — the Studio still uses the single-prompt `/api/generate` flow, and the pipeline is reachable at `POST /api/run`. M2 adds the approval UX (Approve / Edit / Retry per agent).
+
+Stack: **Vite + React** frontend, **Node/Express** backend, **Supabase** for auth + saved campaigns + agent runs, **Baseten** (`muse-spark-open-1026`) for the agent pipeline. The original single-prompt generation still uses the **Meta Model API** (Muse Spark) and is unchanged.
+
+- Agent pipeline: `meta-models/muse-spark-open-1026` via `https://inference.baseten.co/v1/chat/completions`
+- Single-prompt text generation: `muse-spark-1.3` via `https://api.meta.ai/v1/responses`
+- Thumbnail images: `muse-image-1.0` via `https://api.meta.ai/v1/images/generations`
+
+## Quick start (local)
+
+Prerequisites: Node.js 18 or newer.
+
+```bash
+npm install
+cp .env.example .env   # on Windows: copy .env.example .env
+```
+
+Fill in `.env` (see below), then run the backend and frontend in **two terminals**:
+
+```bash
+npm run server   # Express API on http://localhost:8787
+npm run client   # Vite dev server (proxies /api to the backend)
+```
+
+Or both at once with `npm run dev`. Other scripts: `npm run build`, `npm run preview`.
+
+> ⚠️ **Never put quotes around values in `.env`.** dotenv strips quotes locally, but hosting dashboards (Render, Vercel) keep them — so a quoted key works on your machine and silently fails in production. This exact issue killed the previous live deploy.
+>
+> Write: `MODEL_API_KEY=abc123`
+> Not: `MODEL_API_KEY="abc123"`
+
+## Environment variables
+
+| Variable | Where | Notes |
+| --- | --- | --- |
+| `MODEL_API_KEY` | Backend only | Meta Model API key from https://dev.meta.ai (single-prompt generate + thumbnails) |
+| `MODEL_API_MODEL` | Backend only | Default `muse-spark-1.3` |
+| `MODEL_API_IMAGE_MODEL` | Backend only | Default `muse-image-1.0` |
+| `BASETEN_API_KEY` | Backend only | Baseten API key — the agent pipeline's model route |
+| `BASETEN_MODEL` | Backend only | Default `meta-models/muse-spark-open-1026` |
+| `MOCK_MODEL` | Backend only | `true` = pipeline runs on canned outputs (no key, no credits) |
+| `MOCK_FAIL_AT` | Backend only | Mock-mode test hook: force one agent to fail, e.g. `writer` |
+| `SUPABASE_URL` | Backend only | Same Supabase project URL as `VITE_SUPABASE_URL` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Backend only | Service-role key (bypasses RLS) — **never** a `VITE_` variable |
+| `BASETEN_PRICE_PER_1M_INPUT_USD` | Backend only | Cost rate from Baseten pricing; default `0` (cost shows as $0) |
+| `BASETEN_PRICE_PER_1M_OUTPUT_USD` | Backend only | Cost rate from Baseten pricing; default `0` |
+| `PORT` | Backend only | Default `8787`; Render sets this automatically |
+| `VITE_SUPABASE_URL` | Frontend | Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | Frontend | Supabase anon (public) key — never a service-role key |
+| `VITE_API_URL` | Frontend | Deployed backend URL. **Leave empty locally** — Vite proxies `/api` to localhost:8787 |
+
+Without Supabase configured, the app still loads and guests can generate campaigns — sign-in and saving are simply disabled. Without `MODEL_API_KEY`, the server still starts (so `/api/health` works) but `/api/generate` and `/api/thumbnail` return a clear 503 error. Without `BASETEN_API_KEY`, `/api/run` returns 503 unless `MOCK_MODEL=true`.
+
+## M1 — The agent pipeline
+
+`POST /api/run` takes `{ topic, audience, platform, goal, tone }` (platform defaults to `Instagram Reels`) and runs four agents in order:
+
+| # | Agent | What it returns |
+| --- | --- | --- |
+| 1 | **Research** | 3 angles, audience notes, 2–3 reference hooks. For Instagram Reels it angles everything for a Hinglish-speaking Indian audience. |
+| 2 | **Writer** | Hooks, captions, CTA, ideas, thumbnail — the **same shape as the v4 campaign**, so the Studio UI keeps working unchanged. In M1 it uses the first angle automatically; M2 adds approval. |
+| 3 | **Designer** | Thumbnail text (≤8 words) + layout direction, colour mood, focal subject. No image generation in v1. |
+| 4 | **Scheduler / Reviewer** | Checklist (hook present, CTA present, platform fit 1–5) + a proposed posting order. It never posts anything. |
+
+Each step is saved to Supabase **before** the next agent starts, with its input, output, status, latency in seconds, token counts, and cost estimate. If a step fails, the run **pauses** there — the failed step is saved with its error, the run is marked `paused`, and the API returns the partial trace (HTTP 502) instead of failing silently. M2 adds Retry for a paused step.
+
+### Setting up the agent tables
+
+In the **same Supabase project** as the `campaigns` table, open the SQL Editor and run `supabase/agent_runs.sql` (it creates `agent_runs` and `agent_steps` and does not touch `campaigns`). Then add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the backend env. Without them, the pipeline still works — the full trace is returned in the `/api/run` response — it just isn't saved, and `GET /api/runs/:id` returns 501.
+
+### Testing the pipeline without a key (mock mode)
+
+```bash
+# in .env
+MOCK_MODEL=true
+```
+
+```bash
+npm run server
+curl -X POST http://localhost:8787/api/run \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"morning routine for students"}'
+```
+
+You get a full 4-step run with a campaign and a trace — canned outputs, no key, no credits. To see a run pause, set `MOCK_FAIL_AT=writer` and run it again: the run stops after Research with `status: "paused"` and the failed step in the trace.
+
+### Real runs
+
+Set `BASETEN_API_KEY` in `.env` (or the Render Environment tab) and `MOCK_MODEL=false`. Check `/api/health` — `agents.keyConfigured` should be `true`. Cost estimates need the two `BASETEN_PRICE_PER_1M_*_USD` rates from your Baseten pricing page; until you set them, costs show as $0 and only token counts are recorded.
+
+## 0. Check your Meta API key BEFORE deploying
+
+Run this before you deploy anything. If it fails here, it will fail on Render too — fix the key first, not the deploy.
+
+```bash
+curl https://api.meta.ai/v1/models \
+  -H "Authorization: Bearer YOUR_KEY_HERE"
+```
+
+You should get a list of models including `muse-spark-1.3`. A 401 means the key is wrong; a 404 "model was not found" on `/api/generate` later almost always means the key stored on the server differs from the working one (extra quotes, whitespace, or a middle-character typo — comparing the first/last few characters is not enough).
+
+## 1. Fresh Supabase project
+
+1. Create a new project at https://supabase.com/dashboard (free tier is fine).
+2. Open the **SQL Editor** and run the SQL below. It creates the `campaigns` table, locks it down with row-level security (users only see their own campaigns), and adds a public counter function for the landing page.
+3. Copy the project URL and anon key from **Project Settings → API** into your frontend env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`).
+
+```sql
+-- Campaigns table
+create table if not exists public.campaigns (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  title text not null,
+  topic text not null,
+  platform text not null,
+  audience text,
+  goal text,
+  hooks jsonb not null default '[]'::jsonb,
+  caption text not null default '',
+  cta text not null default '',
+  ideas jsonb not null default '[]'::jsonb,
+  thumbnail text not null default '',
+  created_at timestamptz not null default now()
+);
+
+-- Row-level security: each user can only touch their own rows.
+alter table public.campaigns enable row level security;
+
+create policy "Users can view their own campaigns"
+  on public.campaigns for select
+  using (auth.uid() = user_id);
+
+create policy "Users can insert their own campaigns"
+  on public.campaigns for insert
+  with check (auth.uid() = user_id);
+
+create policy "Users can delete their own campaigns"
+  on public.campaigns for delete
+  using (auth.uid() = user_id);
+
+-- Public counter for the landing page (total campaigns, no user data).
+create or replace function public.get_public_campaign_count()
+returns bigint
+language sql
+security definer
+stable
+as $$ select count(*) from public.campaigns; $$;
+
+grant execute on function public.get_public_campaign_count() to anon, authenticated;
+```
+
+## 2. Fresh GitHub repo
+
+```bash
+git init
+git add .
+git commit -m "CreatorOS Agents — M1 pipeline core"
+git branch -M main
+git remote add origin https://github.com/<your-username>/<your-repo-name>.git
+git push -u origin main
+```
+
+`.env` is git-ignored — only `.env.example` is committed. Never commit a real key.
+
+## 3. Render (backend)
+
+1. **New → Web Service**, connect the GitHub repo.
+2. Build command: `npm install`
+3. Start command: `npm run server`
+4. Add environment variables on the service's **own Environment tab**:
+   - `MODEL_API_KEY` = your Meta key (no quotes)
+   - `MODEL_API_MODEL` = `muse-spark-1.3`
+   - `MODEL_API_IMAGE_MODEL` = `muse-image-1.0`
+   - `BASETEN_API_KEY` = your Baseten key (no quotes) — for the agent pipeline
+   - `SUPABASE_URL` = your Supabase project URL — for saving agent runs
+   - `SUPABASE_SERVICE_ROLE_KEY` = your Supabase service-role key (no quotes)
+5. Deploy, then check `https://<your-service>.onrender.com/api/health` — it should return `{"ok":true, ... , "keyConfigured":true}`.
+
+> ⚠️ **Do NOT use a Render Environment Group for these.** A service only reads variables from its own Environment tab (or a group explicitly linked to it). Putting the key in a new, unlinked Environment Group was the bug that broke the previous deploy — the service kept running with the old value.
+
+After changing any env var, use **Manual Deploy → Deploy latest commit** — Render does not restart the service with new values on its own.
+
+## 4. Vercel (frontend)
+
+1. **Add New → Project**, import the same GitHub repo.
+2. Framework preset: **Vite**. Build command: `npm run build`. Output directory: `dist`.
+3. Add environment variables:
+   - `VITE_API_URL` = your Render service URL, e.g. `https://creatoros-ai.onrender.com`
+   - `VITE_SUPABASE_URL` = your Supabase project URL
+   - `VITE_SUPABASE_ANON_KEY` = your Supabase anon key
+4. Deploy.
+
+> ⚠️ `VITE_` variables are baked into the build. **After changing any of them, redeploy the frontend** (Deployments → ⋯ → Redeploy) or the site keeps using the old values.
+
+## API
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/health` | `{ ok, provider, model, imageModel, keyConfigured, agents }` — never leaks a key |
+| `POST /api/generate` | Body `{ topic, audience, platform, goal, tone }` → `{ campaign }` (single-prompt flow) |
+| `POST /api/thumbnail` | Body `{ topic, platform, audience, goal, tone, thumbnail, editPrompt }` → `{ image, platform }` (WebP data URL) |
+| `POST /api/run` | Body `{ topic, audience, platform, goal, tone }` → `{ runId, status, campaign, steps, totalLatencySeconds, totalPromptTokens, totalCompletionTokens, totalCostEstimateUsd }`. On a paused run: HTTP 502, same shape with `status: 'paused'`, `failedStep`, `error`, `campaign: null` |
+| `GET /api/runs/:id` | `{ run }` — one saved run with its steps, in step order (needs server-side Supabase) |
+
+`/api/generate` and `/api/thumbnail` are rate-limited to **30 requests per IP per hour**; `/api/run` costs 4 model calls per run, so it is limited to **10 runs per IP per hour**. All return `429` with a clear message once exceeded.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| "The requested model was not found" (Meta 404) | The key the server is using can't access the model. Re-check with the `/v1/models` curl above, then delete and re-paste the key on Render's Environment tab (no quotes, no spaces) and redeploy. |
+| Generate works locally, fails live | Live env vars differ from local `.env`. Compare key and model name on Render; check `VITE_API_URL` on Vercel and redeploy. |
+| "Too many requests" | Rate limit (30/hour/IP for generate/thumbnail, 10/hour/IP for the pipeline). Wait, or restart the Render service to clear the in-memory counters. |
+| `/api/run` returns 503 | No Baseten key and mock mode off. Add `BASETEN_API_KEY`, or set `MOCK_MODEL=true` to test without a key. |
+| A run pauses (`status: "paused"`) | One agent failed — the response names the step (`failedStep`) and the error, and the partial trace is in `steps`. Usually a Baseten error or an invalid model reply; retry the run. M2 adds per-step Retry. |
+| `GET /api/runs/:id` returns 501 | Server-side Supabase isn't configured (`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`), so runs aren't saved. The trace is still in the `/api/run` response. |
+| Cost shows as $0 | The `BASETEN_PRICE_PER_1M_*_USD` rates aren't set. Add them from your Baseten pricing page; token counts are recorded either way. |
+| Landing count doesn't show | Supabase not configured, or the `get_public_campaign_count` SQL hasn't been run — run it in the Supabase SQL Editor (step 1 above). The counter counts **saved** campaigns, so it only goes up when a campaign is saved. The app works fine without it. |
+| Sign-in fails / campaigns won't save | Check the Supabase URL + anon key in Vercel env vars, and that the SQL above ran (RLS policies included). |
+
+## Project structure
+
+```
+server/index.js            Express API (health, generate, thumbnail, run, rate limiting)
+server/agents.js           The 4 agents + pipeline runner (save each step, pause on failure)
+server/llm.js              Baseten chat-completions client + mock mode + cost estimates
+server/store.js            Server-side Supabase store (agent_runs / agent_steps)
+supabase/agent_runs.sql    SQL for the agent_runs + agent_steps tables
+src/main.jsx               Entry point
+src/App.jsx                Shell: nav, routing, auth session, campaign count
+src/lib/supabase.js        Supabase client (null-safe — app works without it)
+src/lib/api.js             Backend calls (surfaces the backend's own error text)
+src/lib/pdf.js             Client-side PDF brief export (jsPDF)
+src/components/Landing.jsx        Landing page + community count
+src/components/Studio.jsx         Idea form, Generate, save, PDF, thumbnail
+src/components/Campaigns.jsx      Saved campaigns: list, reopen, delete
+src/components/CampaignView.jsx   Shared campaign display
+src/components/ThumbnailEditor.jsx Canvas thumbnail editor + PNG export
+src/components/AuthPanel.jsx      Sign in / sign up
+src/components/GuideModal.jsx     5-step user guide modal (nav "Guide" link)
+src/components/ScrollToTop.jsx    Floating scroll-to-top button
+src/styles.css             Fresh design system
+```
