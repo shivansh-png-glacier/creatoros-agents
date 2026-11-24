@@ -8,11 +8,13 @@
 // If a step fails (API error, empty reply, invalid JSON, bad shape),
 // the run PAUSES there: the failed step is saved with its error, the
 // run row is marked 'paused', and the caller gets the partial trace.
-// Nothing fails silently. (M2 adds Retry for a paused step.)
+// Nothing fails silently. (M2's guided flow adds Retry for a paused
+// step — see server/guided.js.)
 //
 // M1 has no approval UI yet, so the Writer uses the Research agent's
-// first angle automatically. M2 adds Approve / Edit / Retry after
-// each step, and a retry re-runs only that one agent.
+// first angle automatically. M2 (server/guided.js) adds Approve / Edit /
+// Retry after each step, and a retry re-runs only that one agent — the
+// user can pick which angle is first before approving Research.
 //
 // Demo niche: Hinglish Instagram Reels. The pipeline defaults to
 // platform 'Instagram Reels' and the Research agent angles ideas for
@@ -24,6 +26,11 @@ import { chatJson, isMockMode, estimateTokens, estimateCostUsd } from './llm.js'
 import { createRun, saveStep, updateRun } from './store.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// MOCK_FAIL_AT bookkeeping: which agents have already failed once,
+// per run context (each run builds its own context object). A
+// WeakMap, so entries disappear with the run — no leak, no cleanup.
+const mockFailedOnce = new WeakMap();
 
 // Small delay per agent in mock mode, so latency figures are non-zero
 // and the trace reads like a real run.
@@ -305,6 +312,12 @@ summary (string, 1–2 sentences).`,
 
 export const AGENT_NAMES = AGENTS.map((agent) => agent.name);
 
+// Look up one agent's definition by name. Used by the guided flow
+// (M2) — it needs the agent's validate() for edited outputs.
+export function getAgentDefinition(agentName) {
+  return AGENTS.find((agent) => agent.name === agentName) || null;
+}
+
 // Run one agent: mock path (canned output) or real Baseten call.
 // Returns { output, promptTokens, completionTokens, costEstimateUsd,
 // latencySeconds }. Throws on any failure — the pipeline turns that
@@ -313,10 +326,22 @@ async function runAgent(agent, context) {
   const input = agent.input(context);
 
   if (isMockMode()) {
-    // Test hook: MOCK_FAIL_AT=writer forces that agent to fail, so the
-    // pause behaviour can be verified without a real API error.
+    // Test hook: MOCK_FAIL_AT=writer forces that agent to fail — but
+    // only on its FIRST attempt within a run. A retry then succeeds,
+    // so the guided flow's pause → retry → recover path is testable
+    // in one server session (a restart would wipe the in-memory
+    // guided runs). Full runs pause on the first failure exactly as
+    // in M1 — they never retry within the same run.
     if (process.env.MOCK_FAIL_AT === agent.name) {
-      throw new Error(`Mock failure injected at ${agent.name} (MOCK_FAIL_AT).`);
+      let failedOnce = mockFailedOnce.get(context);
+      if (!failedOnce) {
+        failedOnce = new Set();
+        mockFailedOnce.set(context, failedOnce);
+      }
+      if (!failedOnce.has(agent.name)) {
+        failedOnce.add(agent.name);
+        throw new Error(`Mock failure injected at ${agent.name} (MOCK_FAIL_AT).`);
+      }
     }
     const startedAt = Date.now();
     await sleep(MOCK_DELAY_MS);
@@ -366,6 +391,44 @@ function sumTotals(steps) {
     ) / 1_000_000;
   return { totalLatencySeconds, totalPromptTokens, totalCompletionTokens, totalCostEstimateUsd };
 }
+
+// Run ONE agent by name with the given run context (topic, platform,
+// audience, goal, tone + the outputs of the agents that ran before it).
+// Exported for the guided flow (M2), which runs agents one at a time
+// with approval gates between them. Returns { input, output,
+// promptTokens, completionTokens, costEstimateUsd, latencySeconds }.
+// Throws on any failure — the caller turns that into a paused run.
+export async function executeAgent(agentName, context) {
+  const agent = getAgentDefinition(agentName);
+  if (!agent) throw new Error(`Unknown agent: ${agentName}.`);
+  const input = agent.input(context);
+  const result = await runAgent(agent, context);
+  return { input, ...result };
+}
+
+// Assemble the finished campaign from the run context (the outputs of
+// all four agents). The shape matches the CreatorOS v4 campaign, plus
+// `design` and `schedule` from the Designer and Scheduler agents.
+export function buildCampaign(context) {
+  const writer = context.writer;
+  return {
+    title: writer.title.trim(),
+    topic: context.topic,
+    platform: context.platform,
+    audience: context.audience,
+    goal: context.goal,
+    tone: context.tone,
+    hooks: writer.hooks.map((hook) => hook.trim()),
+    caption: writer.caption.trim(),
+    cta: writer.cta.trim(),
+    ideas: writer.ideas.map((idea) => idea.trim()),
+    thumbnail: writer.thumbnail.trim(),
+    design: context.designer,
+    schedule: context.scheduler
+  };
+}
+
+export { sumTotals };
 
 // Run the full pipeline for one idea.
 // Returns { runId, status: 'completed' | 'paused', campaign | null,
@@ -437,22 +500,7 @@ export async function runPipeline({ topic, platform, audience, goal, tone }) {
     }
   }
 
-  const writer = context.writer;
-  const campaign = {
-    title: writer.title.trim(),
-    topic,
-    platform,
-    audience,
-    goal,
-    tone,
-    hooks: writer.hooks.map((hook) => hook.trim()),
-    caption: writer.caption.trim(),
-    cta: writer.cta.trim(),
-    ideas: writer.ideas.map((idea) => idea.trim()),
-    thumbnail: writer.thumbnail.trim(),
-    design: context.designer,
-    schedule: context.scheduler
-  };
+  const campaign = buildCampaign(context);
 
   const totals = sumTotals(steps);
   await updateRun(runId, {

@@ -90,6 +90,22 @@ export async function updateRun(runId, patch) {
   if (error) logSaveError(`run ${runId} update`, error);
 }
 
+// Update one step row (guided flow, M2): approve changes its status,
+// edit replaces its output, retry replaces output + tokens + latency.
+// `patch` uses database column names (status, output,
+// latency_seconds, prompt_tokens, completion_tokens,
+// cost_estimate_usd, error, edited, retry_count). No-op without
+// Supabase; a failed update is logged, never fatal.
+export async function updateStep(runId, stepOrder, patch) {
+  if (!supabase) return;
+  const { error } = await supabase
+    .from('agent_steps')
+    .update(patch)
+    .eq('run_id', runId)
+    .eq('step_order', stepOrder);
+  if (error) logSaveError(`step ${stepOrder} of run ${runId} update`, error);
+}
+
 // Read one run with its steps, in step order. Returns null when Supabase
 // is not configured or the run does not exist.
 export async function getRun(runId) {

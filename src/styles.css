@@ -759,6 +759,182 @@ body::before {
 }
 .home-recents-head h2 { font-size: 1.6rem; font-weight: 800; }
 
+/* ============================================================
+   M2 — Agent Studio (Focus layout: one agent card at a time)
+   Sunset theme, same tokens as the rest of the app.
+   ============================================================ */
+
+/* ---------- Home dashboard banner ---------- */
+.agent-studio-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 28px 32px;
+  box-shadow: var(--shadow-soft);
+  margin-bottom: 40px;
+}
+.agent-studio-banner h2 { font-size: 1.6rem; font-weight: 800; margin: 10px 0 8px; }
+.agent-studio-banner p { color: var(--ink-soft); line-height: 1.6; max-width: 34rem; }
+
+/* ---------- Progress dots ---------- */
+.agent-progress { margin-bottom: 20px; }
+.agent-progress-dots { display: flex; gap: 8px; }
+.agent-dot {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 0.2s ease;
+}
+.agent-dot-done { background: var(--accent); }
+.agent-dot-current { background: var(--pink); }
+.agent-progress-labels {
+  display: flex; gap: 8px; margin-top: 10px;
+}
+.agent-progress-label {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 0.72rem; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.agent-progress-label-done { color: var(--accent-deep); }
+.agent-progress-label-current { color: var(--pink); }
+
+/* ---------- Totals strip ---------- */
+.agent-totals {
+  display: flex; gap: 28px; flex-wrap: wrap;
+  font-size: 0.9rem; color: var(--ink-soft);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+  margin-bottom: 28px;
+}
+.agent-totals strong { color: var(--ink); font-family: var(--font-display); font-size: 1.05rem; }
+
+/* ---------- The one-at-a-time agent card ---------- */
+.agent-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 32px;
+  box-shadow: var(--shadow-soft-lg);
+}
+.agent-card-head { margin-bottom: 24px; }
+.agent-card-head h2 {
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+  font-weight: 800;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.agent-chip {
+  font-family: var(--font-mono);
+  font-size: 0.7rem; font-weight: 700;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--accent-deep);
+  border: 1px solid rgba(234, 88, 12, 0.4);
+  background: rgba(249, 115, 22, 0.08);
+  border-radius: 999px;
+  padding: 5px 12px;
+}
+.agent-chip-paused {
+  color: #7f1d1d;
+  border-color: rgba(220, 38, 38, 0.5);
+  background: #ffe9e5;
+}
+.agent-card-sub { margin-top: 10px; font-size: 0.88rem; color: var(--ink-soft); }
+.agent-card-tagline { margin-top: 6px; color: var(--ink-soft); line-height: 1.5; }
+
+.agent-output h4 {
+  font-size: 1rem; font-weight: 800;
+  margin: 22px 0 10px;
+}
+.agent-output h4:first-child { margin-top: 0; }
+.agent-writer-title {
+  font-family: var(--font-display);
+  font-size: 1.6rem; font-weight: 800; line-height: 1.15;
+  margin: 0 0 8px;
+}
+
+/* Research angles — clickable, the chosen one is the Writer's input. */
+.agent-angle-list {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 10px;
+}
+.agent-angle {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 12px; width: 100%; text-align: left;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-size: 0.98rem; font-weight: 500; line-height: 1.5;
+  color: var(--ink);
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.agent-angle:hover { border-color: var(--accent); }
+.agent-angle-chosen {
+  border-color: var(--accent);
+  background: rgba(249, 115, 22, 0.08);
+}
+.agent-angle-badge {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.7rem; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent-deep);
+}
+
+/* Label/value rows (designer + scheduler). */
+.agent-facts { margin: 0; display: grid; gap: 12px; }
+.agent-facts > div {
+  display: grid; grid-template-columns: 140px 1fr; gap: 12px;
+  border-top: 1px solid var(--line); padding-top: 12px;
+}
+.agent-facts > div:first-child { border-top: none; padding-top: 0; }
+.agent-facts dt {
+  font-family: var(--font-mono);
+  font-size: 0.72rem; font-weight: 700;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--ink-soft);
+  padding-top: 3px;
+}
+.agent-facts dd { margin: 0; line-height: 1.6; }
+
+.agent-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
+
+.agent-recap {
+  margin-top: 24px; padding-top: 18px;
+  border-top: 1px solid var(--line);
+  font-size: 0.88rem; color: var(--ink-soft); line-height: 1.6;
+}
+.agent-discard { margin-top: 20px; text-align: center; }
+
+/* ---------- Edit mode ---------- */
+.agent-edit { margin-top: 8px; }
+.agent-edit h4 { font-size: 1.15rem; font-weight: 800; margin-bottom: 6px; }
+.agent-edit-form {
+  margin-top: 16px;
+  box-shadow: none;
+  padding: 22px;
+}
+
+/* ---------- Completed summary ---------- */
+.agent-complete-head { margin-bottom: 28px; }
+.agent-complete-head h2 { font-size: clamp(1.8rem, 4vw, 2.4rem); font-weight: 800; margin: 12px 0 10px; }
+.agent-design-block, .agent-schedule-block { margin-top: 18px; }
+
+@media (max-width: 560px) {
+  .agent-card { padding: 20px; }
+  .agent-studio-banner { padding: 22px; }
+  .agent-facts > div { grid-template-columns: 1fr; gap: 4px; }
+  .agent-progress-label { font-size: 0.62rem; letter-spacing: 0.02em; }
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 900px) {
   .hero-grid { grid-template-columns: 1fr; gap: 40px; }

@@ -47,6 +47,27 @@ export function runAgentPipeline({ topic, audience, platform, goal, tone }) {
   return postJson('/api/run', { topic, audience, platform, goal, tone });
 }
 
+// Guided runs (M2): one agent at a time, with approval gates.
+// Unlike /api/run, guided endpoints always return HTTP 200 with the
+// run state — a paused run is a resumable state, not a failed
+// request, so the run object (with status 'paused', failedStep and
+// error) comes back here instead of throwing.
+export function startGuidedRun({ topic, audience, platform, goal, tone }) {
+  return postJson('/api/guided-runs', { topic, audience, platform, goal, tone });
+}
+
+export function approveGuidedStep(runId) {
+  return postJson(`/api/runs/${runId}/approve`, {});
+}
+
+export function editGuidedStep(runId, output) {
+  return postJson(`/api/runs/${runId}/edit`, { output });
+}
+
+export function retryGuidedStep(runId) {
+  return postJson(`/api/runs/${runId}/retry`, {});
+}
+
 export async function getAgentRun(runId) {
   const response = await fetch(`${API_BASE}/api/runs/${runId}`);
   const data = await response.json().catch(() => ({}));

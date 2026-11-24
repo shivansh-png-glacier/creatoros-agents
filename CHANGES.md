@@ -1,3 +1,67 @@
+# CreatorOS Agents — M2 changes (Nov 24, 2026)
+
+M2 — approval UX, the design showcase. The user picked layout #3
+"Focus" (one agent at a time, guided Approve-and-continue) from a
+4-option preview page. Built on M1 — the full auto-run
+(`POST /api/run`) is unchanged and still works for API testing and
+later evals.
+
+- **Guided runs (`server/guided.js`, new):** an in-memory state
+  machine. Creating a guided run executes ONLY step 1 (research)
+  and waits for approval; Approve runs the next agent; Edit
+  replaces the step's output (validated against the agent's own
+  shape — a broken edit is rejected with 400) and the next agent
+  receives the edited version; Retry re-runs only the current
+  step, fresh output, still awaiting approval. A failed step
+  pauses the run exactly like M1, and retry from a paused step
+  recovers it. Runs are pruned after 6 hours (cap 200). Guided
+  endpoints always return HTTP 200 with the run state — a paused
+  run is a resumable state, not a failed request.
+- **New endpoints (`server/index.js`):** `POST /api/guided-runs`
+  (shares the 10 runs/IP/hour bucket with `/api/run`),
+  `POST /api/runs/:id/approve`, `POST /api/runs/:id/edit`,
+  `POST /api/runs/:id/retry` (not rate-limited), and
+  `GET /api/runs/:id` now serves guided runs from memory first
+  (works without Supabase) and falls back to Supabase for full
+  runs. A busy guard (409) stops double-running a step.
+- **Supabase (`server/store.js`, `supabase/agent_runs_m2.sql`):**
+  new `updateStep` for status/output changes as a guided run
+  moves. The migration widens the two status checks for the
+  guided values (`awaiting_approval`, `pending`, `running`) and
+  adds `edited` + `retry_count` columns to `agent_steps` — run
+  it after the M1 SQL. Until it is run, saves of the new
+  statuses fail loudly in the server log and the guided flow
+  still works fully in memory.
+- **Agent Studio (`src/components/AgentStudio.jsx`, new):** the
+  Focus view — progress dots + totals strip, one agent card at a
+  time with the output rendered per agent (Research angles are
+  clickable: the chosen one moves to the top and the Writer uses
+  it), Approve / Edit / Retry under the card, an "Already
+  approved" recap line, and a completed summary (CampaignView +
+  thumbnail direction + review/posting order + totals + Save to
+  My campaigns). Edit is plain text fields, not a JSON editor.
+  Leaving the page mid-run resumes the same run on return
+  (run id in localStorage). Entry points: nav "Agent Studio"
+  and a banner card on the signed-in home (`App.jsx`,
+  `HomeDashboard.jsx`, `src/styles.css`).
+- **Mock mode:** `MOCK_FAIL_AT` now fails an agent only on its
+  FIRST attempt within a run (tracked per run context), so the
+  pause → retry → recover path is testable in one server
+  session — a restart would wipe the in-memory guided runs.
+  Full runs behave exactly as in M1 (they never retry).
+- **Refactors (`server/agents.js`):** `executeAgent`,
+  `buildCampaign` and `sumTotals` extracted and exported for the
+  guided flow; `runPipeline` behaviour unchanged. Token caps
+  untouched (research 3000, writer 4000, designer 2500,
+  scheduler 2500); Baseten model still `meta-models/muse-spark-open`.
+- Verified: `npm run build` passes; `node --check` on all
+  changed server files; full guided flow driven by curl in mock
+  mode (create → approve ×4 → completed, edit flowing
+  downstream, retry, pause → retry recovery); full-run
+  `POST /api/run` still works unchanged in mock mode.
+
+---
+
 # CreatorOS Agents — M1 changes (Nov 23, 2026)
 
 M1 — pipeline core, no new UI yet. Built on the CreatorOS v4 codebase
@@ -10,7 +74,7 @@ unchanged). Decisions: new public repo, demo niche Hinglish reels.
   `paused`, failed step + error in the response) instead of failing
   silently. The Writer's output matches the v4 campaign shape exactly,
   so the Studio UI keeps working unchanged.
-- **Baseten model route (`server/llm.js`):** `meta-models/muse-spark-open-1026`
+- **Baseten model route (`server/llm.js`):** `meta-models/muse-spark-open`
   via `https://inference.baseten.co/v1/chat/completions`, key from
   `BASETEN_API_KEY` only. `MOCK_MODEL=true` runs the whole pipeline on
   canned outputs — no key, no credits. `MOCK_FAIL_AT=<agent>` forces

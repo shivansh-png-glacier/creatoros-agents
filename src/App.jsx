@@ -3,13 +3,14 @@ import { supabase, supabaseConfigured } from './lib/supabase.js';
 import Landing from './components/Landing.jsx';
 import HomeDashboard from './components/HomeDashboard.jsx';
 import Studio from './components/Studio.jsx';
+import AgentStudio from './components/AgentStudio.jsx';
 import Campaigns from './components/Campaigns.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import GuideModal from './components/GuideModal.jsx';
 import ScrollToTop from './components/ScrollToTop.jsx';
 
 export default function App() {
-  const [page, setPage] = useState('landing'); // landing | studio | campaigns
+  const [page, setPage] = useState('landing'); // landing | studio | agents | campaigns
   const [user, setUser] = useState(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState('signin');
@@ -127,6 +128,12 @@ export default function App() {
               Studio
             </button>
             <button
+              className={page === 'agents' ? 'nav-active' : ''}
+              onClick={() => goTo('agents')}
+            >
+              Agent Studio
+            </button>
+            <button
               className={page === 'campaigns' ? 'nav-active' : ''}
               onClick={() => goTo('campaigns')}
             >
@@ -174,6 +181,7 @@ export default function App() {
             onCompose={openComposer}
             onOpenInStudio={openInStudio}
             onOpenCampaigns={() => goTo('campaigns')}
+            onOpenAgentStudio={() => goTo('agents')}
           />
         )}
         {page === 'studio' && (
@@ -183,6 +191,12 @@ export default function App() {
             supabaseConfigured={supabaseConfigured}
             seed={studioSeed}
             onCampaignSaved={refreshCount}
+            onRequireAuth={() => openAuth('signin')}
+          />
+        )}
+        {page === 'agents' && (
+          <AgentStudio
+            user={user}
             onRequireAuth={() => openAuth('signin')}
           />
         )}

@@ -2,6 +2,14 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { runPipeline } from './agents.js';
+import {
+  createGuidedRun,
+  approveStep,
+  editStep,
+  retryStep,
+  getGuidedRun,
+  toPublicRun
+} from './guided.js';
 import { getRun, supabaseConfigured } from './store.js';
 import { isMockMode, basetenConfigured, AGENT_MODEL } from './llm.js';
 
@@ -202,13 +210,109 @@ app.post('/api/run', rateLimit('run', 10), async (req, res) => {
 });
 
 // ------------------------------------------------------------------
+// Guided runs (M2) — one agent at a time, with approval gates.
+// Unlike POST /api/run, these always return HTTP 200 with the run
+// state: a paused run is a resumable state, not a failed request.
+// Only run CREATION counts against the 10 runs/IP/hour limit —
+// approve / edit / retry on an existing run are not limited.
+// ------------------------------------------------------------------
+
+// POST /api/guided-runs — start a guided run.
+// Body: { topic, audience, platform, goal, tone }
+// Runs ONLY step 1 (research) and returns the run with step 1
+// awaiting approval (or status 'paused' if step 1 failed).
+app.post('/api/guided-runs', rateLimit('run', 10), async (req, res) => {
+  const topic = clean(req.body?.topic, 500);
+  const platform = clean(req.body?.platform, 40) || 'Instagram Reels';
+  const audience =
+    clean(req.body?.audience, 120) || 'young Hindi-speaking Instagram users in India';
+  const goal = clean(req.body?.goal, 100) || 'Grow an engaged audience';
+  const tone = clean(req.body?.tone, 80) || 'Bold and useful';
+
+  if (topic.length < 4) {
+    return res.status(400).json({
+      error: 'Please describe your idea in a little more detail (at least a few words).'
+    });
+  }
+  if (!isMockMode() && !basetenConfigured()) {
+    return res.status(503).json({
+      error:
+        'The Baseten API key is not configured on this server. ' +
+        'Add BASETEN_API_KEY to the backend environment and redeploy, ' +
+        'or set MOCK_MODEL=true to test the pipeline without a key.'
+    });
+  }
+
+  try {
+    const run = await createGuidedRun({ topic, platform, audience, goal, tone });
+    return res.json(run);
+  } catch (error) {
+    console.error('[Agents] Guided run creation failed unexpectedly:', error);
+    if (res.headersSent) return;
+    return res.status(502).json({
+      error: 'The agent pipeline failed unexpectedly. Please try again in a moment.'
+    });
+  }
+});
+
+// Guided actions share one error shape: guided.js throws Errors with
+// a .status (400 wrong state, 404 unknown run, 409 run busy).
+function handleGuidedAction(handler) {
+  return async (req, res) => {
+    try {
+      const run = await handler(req);
+      return res.json(run);
+    } catch (error) {
+      if (error.status) {
+        return res.status(error.status).json({ error: error.message });
+      }
+      console.error('[Agents] Guided action failed unexpectedly:', error);
+      return res.status(502).json({
+        error: 'That step failed unexpectedly. Please try again in a moment.'
+      });
+    }
+  };
+}
+
+// POST /api/runs/:id/approve — approve the current step and run the
+// next agent (or complete the run if it was the last step).
+app.post(
+  '/api/runs/:id/approve',
+  handleGuidedAction((req) => approveStep(req.params.id))
+);
+
+// POST /api/runs/:id/edit — replace the current step's output with
+// the edited version, then run the next agent (or complete the run).
+// Body: { output } — the full edited output object for this agent.
+// The edited output must pass the agent's own validation; a broken
+// edit is rejected with 400 and a clear message.
+app.post(
+  '/api/runs/:id/edit',
+  handleGuidedAction((req) => editStep(req.params.id, req.body?.output))
+);
+
+// POST /api/runs/:id/retry — re-run ONLY the current step with a
+// fresh LLM call. Works while a step awaits approval and after a
+// pause (retry the failed step). The new output still awaits
+// approval — retry never auto-advances.
+app.post(
+  '/api/runs/:id/retry',
+  handleGuidedAction((req) => retryStep(req.params.id))
+);
+
+// ------------------------------------------------------------------
 // GET /api/runs/:id — one saved run with its steps, in step order.
-// Needs server-side Supabase (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY);
-// without it, returns 501. Runs that were never saved (no Supabase at
-// run time) are not available here — their trace was in the /api/run
-// response instead.
+// Guided runs (M2) are served from the server's in-memory store
+// first, so they work even without Supabase. Full runs (M1) come
+// from Supabase and still need it configured (501 without it).
+// Runs that were never saved (no Supabase at run time) are not
+// available here — their trace was in the /api/run response instead.
 // ------------------------------------------------------------------
 app.get('/api/runs/:id', async (req, res) => {
+  const guided = getGuidedRun(req.params.id);
+  if (guided) {
+    return res.json({ run: toPublicRun(guided) });
+  }
   if (!supabaseConfigured) {
     return res.status(501).json({
       error:

@@ -2,11 +2,11 @@
 
 CreatorOS AI, evolved from one prompt into a **visible multi-agent content team** — Research → Write → Design → Schedule — with a saved trace of every step (time, tokens, cost). Demo niche: **Hinglish Instagram Reels**.
 
-**M1 status (November 2026): the pipeline core is built and working.** The server runs all four agents in order and saves each step to Supabase before the next one starts. There is no new UI yet — the Studio still uses the single-prompt `/api/generate` flow, and the pipeline is reachable at `POST /api/run`. M2 adds the approval UX (Approve / Edit / Retry per agent).
+**M2 status (November 2026): the approval UX is built and working.** The Agent Studio runs the four agents one at a time — Research, Writer, Designer, Scheduler — and each step waits for your approval before the next one runs. Approve, Edit (the next agent receives your edited version), or Retry just that one agent. The full auto-run (`POST /api/run`) still works unchanged for API testing and evals.
 
-Stack: **Vite + React** frontend, **Node/Express** backend, **Supabase** for auth + saved campaigns + agent runs, **Baseten** (`muse-spark-open-1026`) for the agent pipeline. The original single-prompt generation still uses the **Meta Model API** (Muse Spark) and is unchanged.
+Stack: **Vite + React** frontend, **Node/Express** backend, **Supabase** for auth + saved campaigns + agent runs, **Baseten** (`muse-spark-open`) for the agent pipeline. The original single-prompt generation still uses the **Meta Model API** (Muse Spark) and is unchanged.
 
-- Agent pipeline: `meta-models/muse-spark-open-1026` via `https://inference.baseten.co/v1/chat/completions`
+- Agent pipeline: `meta-models/muse-spark-open` via `https://inference.baseten.co/v1/chat/completions`
 - Single-prompt text generation: `muse-spark-1.3` via `https://api.meta.ai/v1/responses`
 - Thumbnail images: `muse-image-1.0` via `https://api.meta.ai/v1/images/generations`
 
@@ -41,9 +41,9 @@ Or both at once with `npm run dev`. Other scripts: `npm run build`, `npm run pre
 | `MODEL_API_MODEL` | Backend only | Default `muse-spark-1.3` |
 | `MODEL_API_IMAGE_MODEL` | Backend only | Default `muse-image-1.0` |
 | `BASETEN_API_KEY` | Backend only | Baseten API key — the agent pipeline's model route |
-| `BASETEN_MODEL` | Backend only | Default `meta-models/muse-spark-open-1026` |
+| `BASETEN_MODEL` | Backend only | Default `meta-models/muse-spark-open` |
 | `MOCK_MODEL` | Backend only | `true` = pipeline runs on canned outputs (no key, no credits) |
-| `MOCK_FAIL_AT` | Backend only | Mock-mode test hook: force one agent to fail, e.g. `writer` |
+| `MOCK_FAIL_AT` | Backend only | Mock-mode test hook: force one agent to fail on its first attempt in each run, e.g. `writer` (a retry then succeeds — that is how the pause → retry → recover path is tested) |
 | `SUPABASE_URL` | Backend only | Same Supabase project URL as `VITE_SUPABASE_URL` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Backend only | Service-role key (bypasses RLS) — **never** a `VITE_` variable |
 | `BASETEN_PRICE_PER_1M_INPUT_USD` | Backend only | Cost rate from Baseten pricing; default `0` (cost shows as $0) |
@@ -67,6 +67,52 @@ Without Supabase configured, the app still loads and guests can generate campaig
 | 4 | **Scheduler / Reviewer** | Checklist (hook present, CTA present, platform fit 1–5) + a proposed posting order. It never posts anything. |
 
 Each step is saved to Supabase **before** the next agent starts, with its input, output, status, latency in seconds, token counts, and cost estimate. If a step fails, the run **pauses** there — the failed step is saved with its error, the run is marked `paused`, and the API returns the partial trace (HTTP 502) instead of failing silently. M2 adds Retry for a paused step.
+
+## M2 — Approval UX (guided runs)
+
+Open **Agent Studio** from the nav (or the "Meet your agent team" card on the signed-in home). One agent card at a time, in the Focus layout: a progress indicator across the top, the current agent's output in the middle, and **Approve & continue**, **Edit text**, **Retry this agent only** underneath.
+
+- **Approve** — marks the step done and runs the next agent. Approving the Scheduler finishes the run and shows the completed campaign with totals (time, tokens, cost estimate).
+- **Edit** — plain text fields for the step's output (no JSON editor). Saving an edit continues the run, and the next agent receives your **edited** version. On the Research card you can also just click an angle to make it the chosen one — the Writer uses the first angle.
+- **Retry** — re-runs only that agent with a fresh call. Works while a step awaits approval and after a pause (retry the failed step and the run continues from there).
+- A failed step **pauses** the run and shows the error with a Retry button.
+- Leaving the page mid-run is safe — the active run is picked back up when you return (the server keeps guided runs in memory for 6 hours).
+
+### Guided endpoints
+
+| Endpoint | Description |
+| --- | --- |
+| `POST /api/guided-runs` | Body `{ topic, audience, platform, goal, tone }`. Runs **only step 1 (research)** and returns the run with step 1 awaiting approval (or `status: 'paused'` if it failed). Counts against the 10 runs/IP/hour limit. |
+| `POST /api/runs/:id/approve` | Approve the current step, run the next agent (or complete the run). Not rate-limited. |
+| `POST /api/runs/:id/edit` | Body `{ output }` — the full edited output for the current step. The edit must pass the agent's own validation (a broken edit is rejected with 400). Then runs the next agent (or completes). Not rate-limited. |
+| `POST /api/runs/:id/retry` | Re-run only the current step. The new output still awaits approval — retry never auto-advances. Not rate-limited. |
+| `GET /api/runs/:id` | Guided runs are served from the server's in-memory store (works without Supabase); full runs still come from Supabase. |
+
+Guided endpoints always return **HTTP 200** with the run state — a paused run is a resumable state, not a failed request. (The full-run `POST /api/run` keeps its M1 502-on-pause behaviour.) Step statuses: `pending`, `running`, `awaiting_approval`, `approved`, `edited`, `failed`. Run statuses: `running`, `awaiting_approval`, `completed`, `paused`.
+
+### Setting up the M2 tables
+
+If you already ran `supabase/agent_runs.sql` (M1), also run `supabase/agent_runs_m2.sql` in the SQL Editor — it widens the two status checks for the new guided values and adds `edited` / `retry_count` columns to `agent_steps`. It does not touch existing rows. Until it is run, saves of the new statuses fail loudly in the server log and the guided flow still works fully in memory.
+
+### Testing the guided flow without a key (mock mode)
+
+```bash
+# in .env
+MOCK_MODEL=true
+```
+
+```bash
+npm run server
+# 1. Start a guided run (only Research runs)
+curl -X POST http://localhost:8787/api/guided-runs \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"morning routine for students"}'
+# 2. Approve each step — use the runId from the response
+curl -X POST http://localhost:8787/api/runs/<runId>/approve
+# ...approve 3 more times to complete the run
+```
+
+To see a pause and a recovery, set `MOCK_FAIL_AT=designer`, start a run, approve twice — the run pauses at the Designer. Retry it and the Designer succeeds (the mock failure only fires on the first attempt of that agent in each run): `curl -X POST http://localhost:8787/api/runs/<runId>/retry` — then approve twice more to complete the run.
 
 ### Setting up the agent tables
 
@@ -204,9 +250,13 @@ After changing any env var, use **Manual Deploy → Deploy latest commit** — R
 | `POST /api/generate` | Body `{ topic, audience, platform, goal, tone }` → `{ campaign }` (single-prompt flow) |
 | `POST /api/thumbnail` | Body `{ topic, platform, audience, goal, tone, thumbnail, editPrompt }` → `{ image, platform }` (WebP data URL) |
 | `POST /api/run` | Body `{ topic, audience, platform, goal, tone }` → `{ runId, status, campaign, steps, totalLatencySeconds, totalPromptTokens, totalCompletionTokens, totalCostEstimateUsd }`. On a paused run: HTTP 502, same shape with `status: 'paused'`, `failedStep`, `error`, `campaign: null` |
-| `GET /api/runs/:id` | `{ run }` — one saved run with its steps, in step order (needs server-side Supabase) |
+| `POST /api/guided-runs` | Body `{ topic, audience, platform, goal, tone }` → guided run with step 1 awaiting approval (M2) |
+| `POST /api/runs/:id/approve` | Approve the current step, run the next agent (M2) |
+| `POST /api/runs/:id/edit` | Body `{ output }` — replace the current step's output, run the next agent (M2) |
+| `POST /api/runs/:id/retry` | Re-run only the current step (M2) |
+| `GET /api/runs/:id` | `{ run }` — one saved run with its steps, in step order (guided runs work without Supabase; full runs need server-side Supabase) |
 
-`/api/generate` and `/api/thumbnail` are rate-limited to **30 requests per IP per hour**; `/api/run` costs 4 model calls per run, so it is limited to **10 runs per IP per hour**. All return `429` with a clear message once exceeded.
+`/api/generate` and `/api/thumbnail` are rate-limited to **30 requests per IP per hour**; `/api/run` and `/api/guided-runs` cost model calls per run, so run creation is limited to **10 runs per IP per hour** (shared bucket). Approve / edit / retry on an existing run are not rate-limited. All return `429` with a clear message once exceeded.
 
 ## Troubleshooting
 
@@ -216,8 +266,9 @@ After changing any env var, use **Manual Deploy → Deploy latest commit** — R
 | Generate works locally, fails live | Live env vars differ from local `.env`. Compare key and model name on Render; check `VITE_API_URL` on Vercel and redeploy. |
 | "Too many requests" | Rate limit (30/hour/IP for generate/thumbnail, 10/hour/IP for the pipeline). Wait, or restart the Render service to clear the in-memory counters. |
 | `/api/run` returns 503 | No Baseten key and mock mode off. Add `BASETEN_API_KEY`, or set `MOCK_MODEL=true` to test without a key. |
-| A run pauses (`status: "paused"`) | One agent failed — the response names the step (`failedStep`) and the error, and the partial trace is in `steps`. Usually a Baseten error or an invalid model reply; retry the run. M2 adds per-step Retry. |
-| `GET /api/runs/:id` returns 501 | Server-side Supabase isn't configured (`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`), so runs aren't saved. The trace is still in the `/api/run` response. |
+| A run pauses (`status: "paused"`) | One agent failed — the response names the step (`failedStep`) and the error, and the partial trace is in `steps`. In a guided run, hit **Retry** on the failed step to continue from there. In a full run (`POST /api/run`), start a new run. |
+| `GET /api/runs/:id` returns 501 | Server-side Supabase isn't configured (`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`), so full runs aren't saved. Guided runs still work — they are served from the server's in-memory store. The trace is still in the `/api/run` response. |
+| Guided run gone after a server restart | Guided runs live in server memory (kept 6 hours). A restart clears them — the Supabase trace remains, but approve/edit/retry need a live run, so start a new guided run. |
 | Cost shows as $0 | The `BASETEN_PRICE_PER_1M_*_USD` rates aren't set. Add them from your Baseten pricing page; token counts are recorded either way. |
 | Landing count doesn't show | Supabase not configured, or the `get_public_campaign_count` SQL hasn't been run — run it in the Supabase SQL Editor (step 1 above). The counter counts **saved** campaigns, so it only goes up when a campaign is saved. The app works fine without it. |
 | Sign-in fails / campaigns won't save | Check the Supabase URL + anon key in Vercel env vars, and that the SQL above ran (RLS policies included). |
@@ -225,11 +276,13 @@ After changing any env var, use **Manual Deploy → Deploy latest commit** — R
 ## Project structure
 
 ```
-server/index.js            Express API (health, generate, thumbnail, run, rate limiting)
+server/index.js            Express API (health, generate, thumbnail, run, guided runs, rate limiting)
 server/agents.js           The 4 agents + pipeline runner (save each step, pause on failure)
+server/guided.js           Guided runs: in-memory state machine (approve / edit / retry)
 server/llm.js              Baseten chat-completions client + mock mode + cost estimates
 server/store.js            Server-side Supabase store (agent_runs / agent_steps)
-supabase/agent_runs.sql    SQL for the agent_runs + agent_steps tables
+supabase/agent_runs.sql    SQL for the agent_runs + agent_steps tables (M1)
+supabase/agent_runs_m2.sql SQL migration: guided statuses + edited / retry_count (M2)
 src/main.jsx               Entry point
 src/App.jsx                Shell: nav, routing, auth session, campaign count
 src/lib/supabase.js        Supabase client (null-safe — app works without it)
@@ -237,6 +290,7 @@ src/lib/api.js             Backend calls (surfaces the backend's own error text)
 src/lib/pdf.js             Client-side PDF brief export (jsPDF)
 src/components/Landing.jsx        Landing page + community count
 src/components/Studio.jsx         Idea form, Generate, save, PDF, thumbnail
+src/components/AgentStudio.jsx    Guided approval flow: one agent card at a time (M2)
 src/components/Campaigns.jsx      Saved campaigns: list, reopen, delete
 src/components/CampaignView.jsx   Shared campaign display
 src/components/ThumbnailEditor.jsx Canvas thumbnail editor + PNG export

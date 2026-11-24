@@ -8,7 +8,7 @@ import { supabase } from '../lib/supabase.js';
 const PLATFORMS = ['Instagram', 'YouTube', 'LinkedIn', 'TikTok', 'X'];
 const RECENT_LIMIT = 6;
 
-export default function HomeDashboard({ user, onCompose, onOpenInStudio, onOpenCampaigns }) {
+export default function HomeDashboard({ user, onCompose, onOpenInStudio, onOpenCampaigns, onOpenAgentStudio }) {
   const [topic, setTopic] = useState('');
   const [platform, setPlatform] = useState('Instagram');
   const [campaigns, setCampaigns] = useState([]);
@@ -102,6 +102,20 @@ export default function HomeDashboard({ user, onCompose, onOpenInStudio, onOpenC
         </section>
 
         <div className="sunset-arcs" aria-hidden="true" />
+
+        <section className="agent-studio-banner" aria-label="Agent Studio">
+          <div>
+            <span className="eyebrow eyebrow-light">New · Multi-agent team</span>
+            <h2>Meet your agent team.</h2>
+            <p>
+              Research → Writer → Designer → Scheduler, one agent at a time —
+              you approve each step before the next one runs.
+            </p>
+          </div>
+          <button className="btn btn-primary btn-lg" onClick={onOpenAgentStudio}>
+            Open Agent Studio →
+          </button>
+        </section>
 
         <section className="home-recents">
           <div className="home-recents-head">
