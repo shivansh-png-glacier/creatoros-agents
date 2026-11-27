@@ -114,6 +114,48 @@ curl -X POST http://localhost:8787/api/runs/<runId>/approve
 
 To see a pause and a recovery, set `MOCK_FAIL_AT=designer`, start a run, approve twice — the run pauses at the Designer. Retry it and the Designer succeeds (the mock failure only fires on the first attempt of that agent in each run): `curl -X POST http://localhost:8787/api/runs/<runId>/retry` — then approve twice more to complete the run.
 
+## M3 — Eval (run Nov 26, 2026 — 10/10 completed)
+
+Fixed test set of 10 ideas in `eval/ideas.json` (6 Hinglish Reels,
+2 product launches, 2 festival posts). Run it with
+`node eval/run-eval.js` — it calls `POST /api/run` once per idea,
+scores each run (hook present, CTA present, platform fit 1–5 from the
+Scheduler checklist, thumbnail ≤ 8 words; factual grounding is judged
+by hand — see `eval/README.md`), and writes `eval/results-YYYY-MM-DD.md`.
+
+Model: `meta-models/muse-spark-open` via Baseten. First run Nov 25
+finished 7/10 — eval-02, eval-03 and eval-07 paused on a failed agent
+step; retried Nov 26 with
+`node eval/run-eval.js --only=eval-02,eval-03,eval-07` and all 3
+completed. Costs are server-reported
+(`BASETEN_PRICE_PER_1M_INPUT_USD=1.25` /
+`BASETEN_PRICE_PER_1M_OUTPUT_USD=4.25` in `.env`).
+
+| Eval score (mean auto score) | Median latency | Mean cost / campaign | Mean platform fit | Hook pass | CTA pass |
+| --- | --- | --- | --- | --- | --- |
+| 3.00 / 3 | 37.86s | $0.0376 | 5.00 / 5 | 100% | 100% |
+
+| ID | Topic | Status | Latency (s) | Hook | CTA | Fit | Score | Cost | Grounding |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| eval-01 | morning routine for students | completed | 42.93 | ✅ | ✅ | 5 | 3/3 | $0.0385 | review |
+| eval-02 | budget skincare routine under Rs 500 for college students | completed | 41.58 | ✅ | ✅ | 5 | 3/3 | $0.0390 | review |
+| eval-03 | how to start freelancing as a designer with no clients | completed | 48.97 | ✅ | ✅ | 5 | 3/3 | $0.0428 | review |
+| eval-04 | hostel food hacks for students living away from home | completed | 39.29 | ✅ | ✅ | 5 | 3/3 | $0.0409 | review |
+| eval-05 | phone photography tips for beginners | completed | 28.77 | ✅ | ✅ | 5 | 3/3 | $0.0305 | review |
+| eval-06 | study focus tips for exam week | completed | 31.47 | ✅ | ✅ | 5 | 3/3 | $0.0371 | review |
+| eval-07 | launching a handmade candle small business on Instagram | completed | 39.29 | ✅ | ✅ | 5 | 3/3 | $0.0353 | review |
+| eval-08 | launching a budget fitness app for beginners in India | completed | 36.43 | ✅ | ✅ | 5 | 3/3 | $0.0404 | review |
+| eval-09 | Diwali home decoration ideas on a budget | completed | 26.55 | ✅ | ✅ | 5 | 3/3 | $0.0361 | review |
+| eval-10 | Holi outfit ideas that are comfortable and photo-ready | completed | 26.77 | ✅ | ✅ | 5 | 3/3 | $0.0357 | review |
+
+Grounding: check each run for invented statistics, prices, brand claims or guarantees before publishing — the script only flags suspicious phrases, it does not judge them.
+
+Notes: the 10 completed runs cost $0.38 total (≈ $0.038/run),
+inside the $1 Baseten credit. The `/api/run` rate limit is 10 runs
+per IP per hour, so the whole set is one hour's budget — a paused
+idea is retried in a later hour with `--only=<ids>`, which merges
+into the latest results file instead of overwriting it.
+
 ### Setting up the agent tables
 
 In the **same Supabase project** as the `campaigns` table, open the SQL Editor and run `supabase/agent_runs.sql` (it creates `agent_runs` and `agent_steps` and does not touch `campaigns`). Then add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the backend env. Without them, the pipeline still works — the full trace is returned in the `/api/run` response — it just isn't saved, and `GET /api/runs/:id` returns 501.
