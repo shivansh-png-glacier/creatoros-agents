@@ -137,18 +137,18 @@ completed. Costs are server-reported
 
 | ID | Topic | Status | Latency (s) | Hook | CTA | Fit | Score | Cost | Grounding |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| eval-01 | morning routine for students | completed | 42.93 | ✅ | ✅ | 5 | 3/3 | $0.0385 | review |
-| eval-02 | budget skincare routine under Rs 500 for college students | completed | 41.58 | ✅ | ✅ | 5 | 3/3 | $0.0390 | review |
-| eval-03 | how to start freelancing as a designer with no clients | completed | 48.97 | ✅ | ✅ | 5 | 3/3 | $0.0428 | review |
-| eval-04 | hostel food hacks for students living away from home | completed | 39.29 | ✅ | ✅ | 5 | 3/3 | $0.0409 | review |
-| eval-05 | phone photography tips for beginners | completed | 28.77 | ✅ | ✅ | 5 | 3/3 | $0.0305 | review |
-| eval-06 | study focus tips for exam week | completed | 31.47 | ✅ | ✅ | 5 | 3/3 | $0.0371 | review |
-| eval-07 | launching a handmade candle small business on Instagram | completed | 39.29 | ✅ | ✅ | 5 | 3/3 | $0.0353 | review |
-| eval-08 | launching a budget fitness app for beginners in India | completed | 36.43 | ✅ | ✅ | 5 | 3/3 | $0.0404 | review |
-| eval-09 | Diwali home decoration ideas on a budget | completed | 26.55 | ✅ | ✅ | 5 | 3/3 | $0.0361 | review |
-| eval-10 | Holi outfit ideas that are comfortable and photo-ready | completed | 26.77 | ✅ | ✅ | 5 | 3/3 | $0.0357 | review |
+| eval-01 | morning routine for students | completed | 42.93 | ✅ | ✅ | 5 | 3/3 | $0.0385 | pass |
+| eval-02 | budget skincare routine under Rs 500 for college students | completed | 41.58 | ✅ | ✅ | 5 | 3/3 | $0.0390 | pass |
+| eval-03 | how to start freelancing as a designer with no clients | completed | 48.97 | ✅ | ✅ | 5 | 3/3 | $0.0428 | pass |
+| eval-04 | hostel food hacks for students living away from home | completed | 39.29 | ✅ | ✅ | 5 | 3/3 | $0.0409 | pass |
+| eval-05 | phone photography tips for beginners | completed | 28.77 | ✅ | ✅ | 5 | 3/3 | $0.0305 | pass |
+| eval-06 | study focus tips for exam week | completed | 31.47 | ✅ | ✅ | 5 | 3/3 | $0.0371 | pass |
+| eval-07 | launching a handmade candle small business on Instagram | completed | 39.29 | ✅ | ✅ | 5 | 3/3 | $0.0353 | pass |
+| eval-08 | launching a budget fitness app for beginners in India | completed | 36.43 | ✅ | ✅ | 5 | 3/3 | $0.0404 | pass |
+| eval-09 | Diwali home decoration ideas on a budget | completed | 26.55 | ✅ | ✅ | 5 | 3/3 | $0.0361 | pass |
+| eval-10 | Holi outfit ideas that are comfortable and photo-ready | completed | 26.77 | ✅ | ✅ | 5 | 3/3 | $0.0357 | pass |
 
-Grounding: check each run for invented statistics, prices, brand claims or guarantees before publishing — the script only flags suspicious phrases, it does not judge them.
+Grounding: checked by hand Nov 26, 2026 — 10/10 pass. The script flags suspicious phrases (percentages, prices, "guaranteed", multipliers); each one was judged against the campaign text. The only flags were "Rs.500" in eval-02 (from the idea itself) and "5x" in eval-05 ("5x zoom" as a camera tip, not a promise). Eval-08's caption names no app — it only refers to "a budget app" in general.
 
 Notes: the 10 completed runs cost $0.38 total (≈ $0.038/run),
 inside the $1 Baseten credit. The `/api/run` rate limit is 10 runs

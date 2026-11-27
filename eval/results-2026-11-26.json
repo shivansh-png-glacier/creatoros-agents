@@ -15,7 +15,7 @@
     "hookPassRate": 1,
     "ctaPassRate": 1,
     "meanAutoScore3": 3,
-    "groundingToReview": 10,
+    "groundingToReview": 0,
     "wallMinutes": 3
   },
   "rows": [
@@ -33,7 +33,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [],
       "autoScore3": 3,
       "error": null
@@ -52,7 +52,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [
         "Rs.500"
       ],
@@ -73,7 +73,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [],
       "autoScore3": 3,
       "error": null
@@ -92,7 +92,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [],
       "autoScore3": 3,
       "error": null
@@ -111,7 +111,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [
         "5x"
       ],
@@ -132,7 +132,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [],
       "autoScore3": 3,
       "error": null
@@ -151,7 +151,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [],
       "autoScore3": 3,
       "error": null
@@ -170,7 +170,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [],
       "autoScore3": 3,
       "error": null
@@ -189,7 +189,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [],
       "autoScore3": 3,
       "error": null
@@ -208,7 +208,7 @@
       "ctaPresent": true,
       "platformFit": 5,
       "thumbnailOk": true,
-      "grounding": "review",
+      "grounding": "pass",
       "flaggedClaims": [],
       "autoScore3": 3,
       "error": null
