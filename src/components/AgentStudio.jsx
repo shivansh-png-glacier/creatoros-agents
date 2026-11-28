@@ -159,6 +159,88 @@ function TotalsStrip({ run }) {
 }
 
 // ------------------------------------------------------------------
+// M4 (local-only demo) — "See a finished run".
+//
+// The M1 first real run's id was never recorded anywhere in the
+// workspace, so the demo loads the eval run of the same idea instead:
+// eval-01, "morning routine for students", completed Nov 25, 2026
+// (42.93s, 2,737 prompt / 8,256 completion tokens, $0.0385, 3/3,
+// fit 5). Same topic, same shape, already saved in Supabase.
+// Loading it costs nothing and starts no new run.
+const DEMO_RUN_ID = '0b8e471c-b792-4e02-b4fd-8b89a6d67ed9';
+
+function toNumber(value, fallback = 0) {
+  if (value == null || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+// Convert a saved Supabase run row (+ steps, in step order) into the
+// shape the completed Agent Studio view already renders. Saved M1
+// runs have no approval state, so their steps are shown as done.
+// The campaign is assembled from the step outputs exactly like the
+// server's buildCampaign() — no new LLM call happens anywhere here.
+function normalizeSavedRun(saved) {
+  if (!saved || typeof saved !== 'object') {
+    throw new Error('The saved run came back empty.');
+  }
+  if (saved.status !== 'completed') {
+    throw new Error('That saved run is not finished yet, so it cannot be shown as a demo.');
+  }
+  const steps = [...(saved.steps || [])]
+    .sort((a, b) => (a.step_order || 0) - (b.step_order || 0))
+    .map((step) => ({
+      stepOrder: step.step_order,
+      agent: step.agent,
+      output: step.output || null,
+      status: 'approved',
+      latencySeconds: toNumber(step.latency_seconds),
+      promptTokens: toNumber(step.prompt_tokens),
+      completionTokens: toNumber(step.completion_tokens),
+      costEstimateUsd: toNumber(step.cost_estimate_usd)
+    }));
+  const byAgent = {};
+  for (const step of steps) byAgent[step.agent] = step.output;
+  if (steps.length !== 4 || !byAgent.writer?.title) {
+    throw new Error('That saved run is missing a finished campaign — its steps are incomplete.');
+  }
+  const writer = byAgent.writer;
+  const campaign = {
+    title: writer.title,
+    topic: saved.topic,
+    platform: saved.platform,
+    audience: saved.audience || '',
+    goal: saved.goal || '',
+    tone: saved.tone || '',
+    hooks: writer.hooks || [],
+    caption: writer.caption || '',
+    cta: writer.cta || '',
+    ideas: writer.ideas || [],
+    thumbnail: writer.thumbnail || '',
+    design: byAgent.designer || null,
+    schedule: byAgent.scheduler || null
+  };
+  const stepLatency = steps.reduce((sum, step) => sum + step.latencySeconds, 0);
+  const stepPrompt = steps.reduce((sum, step) => sum + step.promptTokens, 0);
+  const stepCompletion = steps.reduce((sum, step) => sum + step.completionTokens, 0);
+  const stepCost = steps.reduce((sum, step) => sum + step.costEstimateUsd, 0);
+  return {
+    runId: saved.id,
+    status: 'completed',
+    topic: saved.topic,
+    platform: saved.platform,
+    currentStepOrder: AGENT_ORDER.length + 1,
+    steps,
+    totalLatencySeconds: toNumber(saved.total_latency_seconds, stepLatency),
+    totalPromptTokens: toNumber(saved.total_prompt_tokens, stepPrompt),
+    totalCompletionTokens: toNumber(saved.total_completion_tokens, stepCompletion),
+    totalCostEstimateUsd: toNumber(saved.total_cost_estimate_usd, stepCost),
+    campaign,
+    demo: true
+  };
+}
+
+// ------------------------------------------------------------------
 // Per-agent output display (read mode)
 // ------------------------------------------------------------------
 
@@ -438,6 +520,8 @@ export default function AgentStudio({ user, onRequireAuth }) {
   const [draft, setDraft] = useState(null);
   const [chosenAngle, setChosenAngle] = useState(null);
   const [saveState, setSaveState] = useState('idle'); // idle | saving | saved | error
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState('');
 
   // Resume: the active run id is stored locally, so leaving the page
   // (or refreshing) mid-run picks the same run back up. A run the
@@ -649,9 +733,40 @@ export default function AgentStudio({ user, onRequireAuth }) {
     setTopic('');
     setAudience('');
     setError('');
+    setDemoError('');
+    setDemoLoading(false);
     setSaveState('idle');
     clearStoredRunId();
     window.scrollTo(0, 0);
+  }
+
+  // M4 demo loader — fetch the saved eval-01 run and show it in the
+  // completed view. No new run is started and nothing is generated,
+  // so this costs $0. The demo run is deliberately NOT stored as the
+  // resumable guided run: it cannot be resumed as a guided flow.
+  async function handleLoadDemo() {
+    setDemoError('');
+    setDemoLoading(true);
+    try {
+      const { run: saved } = await getAgentRun(DEMO_RUN_ID);
+      setRun(normalizeSavedRun(saved));
+      window.scrollTo(0, 0);
+    } catch (err) {
+      const message = err?.message || '';
+      // The API throws a plain TypeError when the server is not up
+      // at all — say so plainly, with the one fix.
+      if (/failed to fetch|networkerror|load failed/i.test(message)) {
+        setDemoError(
+          'Could not reach the CreatorOS API — is the server running? ' +
+            'Start it with npm run dev, wait for the [CreatorOS] API running ' +
+            'line, then try again.'
+        );
+      } else {
+        setDemoError(message || 'Could not load the saved run. Please try again.');
+      }
+    } finally {
+      setDemoLoading(false);
+    }
   }
 
   async function handleSaveCampaign() {
@@ -716,78 +831,98 @@ export default function AgentStudio({ user, onRequireAuth }) {
         {resuming && <p className="loading-note">Picking up your last run…</p>}
 
         {!resuming && !run && (
-          <form className="studio-form" onSubmit={handleStart}>
-            <label className="field-wide">
-              What&apos;s the big idea?
-              <textarea
-                value={topic}
-                onChange={(event) => setTopic(event.target.value)}
-                placeholder="e.g. morning routine for students"
-                rows={3}
-              />
-            </label>
-            <label className="field-wide">
-              Platform
-              <span className="platform-picks" role="group" aria-label="Platform">
-                {PLATFORMS.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={
-                      platform === value
-                        ? 'platform-pick platform-pick-active'
-                        : 'platform-pick'
-                    }
-                    onClick={() => setPlatform(value)}
-                    aria-pressed={platform === value}
-                  >
-                    {value}
-                  </button>
-                ))}
-              </span>
-            </label>
-            <label>
-              Audience
-              <input
-                type="text"
-                value={audience}
-                onChange={(event) => setAudience(event.target.value)}
-                placeholder="young Hindi-speaking Instagram users in India"
-              />
-            </label>
-            <label>
-              Goal
-              <select value={goal} onChange={(event) => setGoal(event.target.value)}>
-                {GOALS.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Tone
-              <select value={tone} onChange={(event) => setTone(event.target.value)}>
-                {TONES.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              className="btn btn-primary btn-lg generate-btn"
-              type="submit"
-              disabled={busy || !topic.trim()}
-            >
-              {busy ? 'Starting the team…' : 'Start the agent team →'}
-            </button>
-            <p className="hint">
-              Four agents run in order, one at a time — each one waits for your
-              approval before the next starts.
-            </p>
-            {error && <p className="alert alert-error field-wide">{error}</p>}
-          </form>
+          <>
+            <form className="studio-form" onSubmit={handleStart}>
+              <label className="field-wide">
+                What&apos;s the big idea?
+                <textarea
+                  value={topic}
+                  onChange={(event) => setTopic(event.target.value)}
+                  placeholder="e.g. morning routine for students"
+                  rows={3}
+                />
+              </label>
+              <label className="field-wide">
+                Platform
+                <span className="platform-picks" role="group" aria-label="Platform">
+                  {PLATFORMS.map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={
+                        platform === value
+                          ? 'platform-pick platform-pick-active'
+                          : 'platform-pick'
+                      }
+                      onClick={() => setPlatform(value)}
+                      aria-pressed={platform === value}
+                    >
+                      {value}
+                    </button>
+                  ))}
+                </span>
+              </label>
+              <label>
+                Audience
+                <input
+                  type="text"
+                  value={audience}
+                  onChange={(event) => setAudience(event.target.value)}
+                  placeholder="young Hindi-speaking Instagram users in India"
+                />
+              </label>
+              <label>
+                Goal
+                <select value={goal} onChange={(event) => setGoal(event.target.value)}>
+                  {GOALS.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Tone
+                <select value={tone} onChange={(event) => setTone(event.target.value)}>
+                  {TONES.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="btn btn-primary btn-lg generate-btn"
+                type="submit"
+                disabled={busy || !topic.trim()}
+              >
+                {busy ? 'Starting the team…' : 'Start the agent team →'}
+              </button>
+              <p className="hint">
+                Four agents run in order, one at a time — each one waits for your
+                approval before the next starts.
+              </p>
+              {error && <p className="alert alert-error field-wide">{error}</p>}
+            </form>
+
+            <section className="agent-demo" aria-label="See a finished run">
+              <h3>Not sure where to start?</h3>
+              <p className="hint">
+                See a finished run first — the saved “morning routine for
+                students” campaign from the eval set. It loads from Supabase:
+                no new run, no waiting, no cost.
+              </p>
+              <button
+                className="btn btn-ghost btn-lg"
+                type="button"
+                onClick={handleLoadDemo}
+                disabled={demoLoading || busy}
+              >
+                {demoLoading ? 'Loading the saved run…' : 'See a finished run →'}
+              </button>
+              {demoError && <p className="alert alert-error">{demoError}</p>}
+            </section>
+          </>
         )}
 
         {!resuming && run && !isCompleted && (
@@ -951,6 +1086,13 @@ export default function AgentStudio({ user, onRequireAuth }) {
               <h2>Your campaign is ready.</h2>
               <p className="campaign-topic">“{run.topic}” · {run.platform}</p>
             </div>
+
+            {run.demo && (
+              <p className="agent-demo-note">
+                Saved demo run — loaded from the eval set. No new run was
+                started and nothing was charged.
+              </p>
+            )}
 
             <CampaignView campaign={run.campaign} />
 

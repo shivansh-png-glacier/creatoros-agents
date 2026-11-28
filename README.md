@@ -156,6 +156,84 @@ per IP per hour, so the whole set is one hour's budget — a paused
 idea is retried in a later hour with `--only=<ids>`, which merges
 into the latest results file instead of overwriting it.
 
+## M4 — The story
+
+**Demo (local-only):** run it with `npm run dev`, open Agent Studio
+and click **See a finished run** — the saved "morning routine for
+students" campaign loads from Supabase. No sign-up, no new run, no
+cost. There is no live URL for this build; the demo video is a
+60–90s desktop capture (see `docs/m4-demo-video-shot-list.md`) that
+opens on the finished campaign in the first second.
+
+### The problem
+
+CreatorOS AI turned one idea into a campaign in a single prompt — hooks,
+caption, CTA, thumbnail text, PDF brief. It worked, but the work was
+invisible: one black-box call, no way to see why an angle was chosen, steer
+one step without redoing the whole thing, or check what a run actually cost
+in time, tokens and money.
+
+### The approach
+
+Split the one call into a visible team of four agents — Research → Write →
+Design → Schedule — with a human in the loop after every step. Each agent
+saves its own trace (input, output, status, latency, tokens, cost) to
+Supabase before the next one starts, so a run can be inspected, resumed
+after a pause, or re-run one step at a time. Approving, editing or retrying
+one step never restarts the whole run.
+
+### Decisions
+
+- New public repo (`creatoros-agents`), not a branch of `creatoros-ai` —
+  decided Nov 23, 2026.
+- Demo niche: Hinglish Instagram Reels — decided Nov 23, 2026.
+- Approval UX: one agent at a time, Focus layout (layout #3) — picked
+  Nov 24, 2026, after previewing the options.
+- Model route: Baseten `meta-models/muse-spark-open` — the `-1026` model
+  ID 404s on Baseten, verified Nov 24, 2026.
+- Eval before demo: a fixed 10-idea test set (M3), run once, scored and
+  published — so the demo makes claims the README can back up.
+- Demo route: local-only (Nov 27, 2026) — a saved run in Agent Studio
+  plus a screen-recorded video, no live URL yet, so the public demo
+  never triggers a fresh paid run.
+
+### The numbers
+
+- M3 eval (Nov 26, 2026): 10/10 runs completed, 3.00/3 mean score,
+  fit 5.00/5, hook 100%, CTA 100%, grounding 10/10 pass.
+- Median latency 37.86s, mean cost $0.0376/run; whole eval ~$0.44,
+  inside the $1 Baseten credit.
+- First real M1 run ("morning routine for students"): 55.47s,
+  2,648 prompt / 7,699 completion tokens, ~$0.036.
+- M2 guided flow verified with a full real run through all 4 approvals
+  (Nov 24, 2026).
+
+### Hardest bug
+
+The M2 angle double-reorder (Nov 24, 2026): clicking one angle put a
+different angle on top as "Chosen". The render passed the already-reordered
+output to `ResearchOutput`, which reordered it again using the original
+index. Fixed with a single file — the render now passes the original
+output — and confirmed working the same evening ("now its ok").
+
+### What did not work
+
+- Two eval attempts failed 0/10 and 0/3 with "fetch failed" — the API
+  server on port 8787 wasn't running. The fix is now a checklist step,
+  not a retry: start the server first and wait for the
+  `[CreatorOS] API running` line.
+- The grounding script marks every row "review" by default, so the
+  10/10-pass result had to be marked by hand — and the first M3 push
+  (commit `3eefd6f`, Nov 27) shipped the old "review" files because the
+  final versions had never been copied into the m2 folder. Fixed the
+  same day (commit `60d441d`).
+- Two flagship alternatives were ruled out on Nov 23 before building:
+  the live AI clipper and the vibe-code security auditor. The multi-agent
+  team was picked instead after a GitHub/hiring + social-media trend check.
+- No live video clipping, no auto-posting, no multi-user realtime
+  collaboration, no voice input — deliberately out of v1, each a real
+  follow-on, not a missing piece.
+
 ### Setting up the agent tables
 
 In the **same Supabase project** as the `campaigns` table, open the SQL Editor and run `supabase/agent_runs.sql` (it creates `agent_runs` and `agent_steps` and does not touch `campaigns`). Then add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to the backend env. Without them, the pipeline still works — the full trace is returned in the `/api/run` response — it just isn't saved, and `GET /api/runs/:id` returns 501.

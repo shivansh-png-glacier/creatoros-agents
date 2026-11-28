@@ -926,6 +926,28 @@ body::before {
 /* ---------- Completed summary ---------- */
 .agent-complete-head { margin-bottom: 28px; }
 .agent-complete-head h2 { font-size: clamp(1.8rem, 4vw, 2.4rem); font-weight: 800; margin: 12px 0 10px; }
+
+/* ---------- Demo loader (M4, local-only) ---------- */
+.agent-demo {
+  margin-top: 36px;
+  padding: 24px 28px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-soft);
+}
+.agent-demo h3 { font-size: 1.15rem; font-weight: 800; margin: 0 0 6px; }
+.agent-demo .hint { margin: 0 0 16px; }
+.agent-demo .alert { margin-top: 16px; }
+.agent-demo-note {
+  margin: 0 0 20px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
 .agent-design-block, .agent-schedule-block { margin-top: 18px; }
 
 @media (max-width: 560px) {
