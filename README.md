@@ -156,14 +156,25 @@ per IP per hour, so the whole set is one hour's budget — a paused
 idea is retried in a later hour with `--only=<ids>`, which merges
 into the latest results file instead of overwriting it.
 
-## M4 — The story
+## M4 — The story (complete Nov 29, 2026)
 
 **Demo (local-only):** run it with `npm run dev`, open Agent Studio
 and click **See a finished run** — the saved "morning routine for
 students" campaign loads from Supabase. No sign-up, no new run, no
-cost. There is no live URL for this build; the demo video is a
-60–90s desktop capture (see `docs/m4-demo-video-shot-list.md`) that
-opens on the finished campaign in the first second.
+cost. There is no live URL for this build; the demo is a screen
+recording instead — see **Demo video** below.
+
+### Demo video
+
+![Demo video — CreatorOS Agents, 74.8s](docs/creatoros-agents-demo.mp4)
+
+74.8s, 1920×1080, 30fps. A live screen recording of a real guided run
+("morning routine for students", Instagram Reels), opening on the
+landing page and closing on the pre-loaded demo run's completed view
+(42.9s, 10,993 tokens, $0.039). English voiceover (Indian-accent
+voice), royalty-free background music ducked under the voice
+("Uplifting Positive" by NastelBom, Pixabay), burned-in English
+subtitles. Shot list: `docs/m4-demo-video-shot-list.md`.
 
 ### The problem
 
@@ -207,6 +218,7 @@ one step never restarts the whole run.
   2,648 prompt / 7,699 completion tokens, ~$0.036.
 - M2 guided flow verified with a full real run through all 4 approvals
   (Nov 24, 2026).
+- M4 demo video (Nov 29, 2026): 74.8s final cut — see Demo video above.
 
 ### Hardest bug
 
